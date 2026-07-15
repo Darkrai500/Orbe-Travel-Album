@@ -1,0 +1,61 @@
+# =============================================================================
+# .dockerignore — qué NO enviar al contexto de build.
+#
+# OJO: web/, assets/ e internal/ SÍ deben ir al contexto: el binario server
+# embebe web/ y assets/ vía go:embed y todo el código vive en internal/.
+# Por eso aquí NO se ignoran.
+# =============================================================================
+
+# Git
+.git
+.gitignore
+
+# Datos en disco (DB SQLite + imágenes derivadas): no son entrada del build.
+data/
+import/
+*.db
+*.db-shm
+*.db-wal
+*.db-*
+
+# Binarios compilados localmente (se recompilan dentro de la imagen).
+/server
+/ingest
+/migrate
+/orbe
+orbe-server
+orbe-ingest
+cmd/server/server
+cmd/ingest/ingest
+
+# Secretos y config local. Mantenemos los ejemplos versionables.
+.env
+*.env
+!.env.example
+secrets.env
+*.pem
+*.key
+*.p12
+config.yaml
+# Credenciales JSON (service account, OAuth client). El GeoJSON de assets/ usa
+# extensión .geojson, así que NO lo afecta este patrón.
+*.json
+
+# Docker (no hace falta dentro del contexto).
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# macOS / editores.
+.DS_Store
+.AppleDouble
+.vscode/
+.idea/
+
+# Node (por si el frontend trae deps de tooling).
+node_modules/
+
+# Go tooling.
+*.test
+*.prof
+coverage.out

@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: orbe
+          POSTGRES_PASSWORD: orbe
+          POSTGRES_DB: orbe_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U orbe"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Integration tests create an isolated schema per test against this DB and
+      # skip automatically if it is unset.
+      ORBE_TEST_DATABASE_URL: postgres://orbe:orbe@localhost:5432/orbe_test?sslmode=disable
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.8'
+          cache: true
+
+      - name: Install libwebp
+        run: sudo apt-get install -y libwebp-dev
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./...

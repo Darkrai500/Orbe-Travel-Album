@@ -1,0 +1,120 @@
+# =============================================================================
+# Orbe — orquestación local / despliegue sencillo
+#
+# Servicios:
+#   db      → PostgreSQL 16 (datos persistentes en volumen orbe-pgdata)
+#   server  → API REST + sync Drive + frontend embebido (volumen orbe-images)
+#   migrate → one-shot opcional (perfil "tools"): importa una DB SQLite antigua
+#             a Postgres. No arranca por defecto.
+#
+# Compose carga automáticamente el fichero .env (copiar desde .env.example).
+# =============================================================================
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: orbe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env and set POSTGRES_PASSWORD}
+      POSTGRES_DB: orbe
+    volumes:
+      - orbe-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # El server arranca solo cuando Postgres acepta conexiones.
+      test: ["CMD-SHELL", "pg_isready -U orbe -d orbe"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # DSN de Postgres (REQUERIDO). El host "db" es el nombre del servicio en esta red.
+      ORBE_DATABASE_URL: postgres://orbe:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/orbe?sslmode=disable
+      # Dirección de escucha dentro del contenedor.
+      ORBE_ADDR: ":8080"
+      # Derivados de imagen en el volumen persistente.
+      ORBE_IMAGES_DIR: /data/images
+      # Prefijo de las URLs de imagen servidas por el propio server.
+      ORBE_BASE_URL: ${ORBE_BASE_URL:-/images}
+      # Cuenta inicial genérica; personalízala en .env antes del primer arranque.
+      ORBE_PRIMARY_USER: "${ORBE_PRIMARY_USER:-owner}"
+      ORBE_PRIMARY_NAME: "${ORBE_PRIMARY_NAME:-Album Owner}"
+      # Cookies seguras solo detrás de TLS (true en prod). false para http local.
+      ORBE_SECURE_COOKIES: ${ORBE_SECURE_COOKIES:-false}
+      # URL pública para construir el redirect URI del OAuth de Google Drive.
+      ORBE_PUBLIC_URL: ${ORBE_PUBLIC_URL:-http://localhost:8080}
+      # Geocoding híbrido: país siempre offline; "place" fino vía Nominatim (best-effort).
+      ORBE_GEOCODE: ${ORBE_GEOCODE:-true}
+      ORBE_GEOCODE_ENDPOINT: ${ORBE_GEOCODE_ENDPOINT:-}
+      ORBE_GEOCODE_USER_AGENT: ${ORBE_GEOCODE_USER_AGENT:-}
+      ORBE_GEOCODE_LANG: ${ORBE_GEOCODE_LANG:-es}
+      # Intervalo de polling del daemon de Drive.
+      ORBE_SYNC_INTERVAL: ${ORBE_SYNC_INTERVAL:-5m}
+    ports:
+      - "${ORBE_PORT:-8080}:8080"
+    volumes:
+      - orbe-images:/data/images
+      # Credenciales y token de Google Drive (opcional). Descomenta y ajusta la
+      # ruta de host si usas el sync de Drive. El server las lee vía sus flags/env.
+      # - ./data/service-account.json:/data/service-account.json:ro
+      # - ./data/gdrive_token.json:/data/gdrive_token.json
+
+  # ---------------------------------------------------------------------------
+  # migrate — IMPORTACIÓN puntual SQLite → Postgres (NO arranca por defecto).
+  #
+  # Bajo el perfil "tools": solo se ejecuta cuando lo pides explícitamente.
+  # Importa la base SQLite antigua (orbe.db) a Postgres, atribuye todos los datos
+  # al usuario principal, copia las imágenes al volumen del server y
+  # migra la conexión de Drive a la cuenta de ese usuario.
+  #
+  # ORBE_DATABASE_URL llega por env; el entrypoint ya es /app/migrate, así que
+  # solo pasas los flags. Uso:
+  #
+  #   docker compose run --rm migrate \
+  #     -sqlite           /import/orbe.db \
+  #     -images-src       /import/images \
+  #     -images-dst       /data/images \
+  #     -drive-credentials /import/client_secret.json \
+  #     -drive-token      /import/gdrive_token.json \
+  #     -drive-folder-id  1A2B3C4D...
+  #
+  # Montajes esperados (ajusta las rutas de host bajo ./import):
+  #   ./import/orbe.db                → DB SQLite antigua
+  #   ./import/images                 → carpeta de imágenes antigua
+  #   ./import/client_secret.json     → credenciales OAuth Drive (si aplica)
+  #   ./import/gdrive_token.json      → token OAuth Drive (si aplica)
+  # ---------------------------------------------------------------------------
+  migrate:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ORBE_DATABASE_URL: postgres://orbe:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/orbe?sslmode=disable
+      ORBE_IMAGES_DIR: /data/images
+      ORBE_PRIMARY_USER: "${ORBE_PRIMARY_USER:-owner}"
+      ORBE_PRIMARY_NAME: "${ORBE_PRIMARY_NAME:-Album Owner}"
+    volumes:
+      - orbe-images:/data/images
+      # Datos de origen (solo lectura para la DB; las imágenes pueden copiarse al volumen).
+      - ./import:/import:ro
+    # Sin entrypoint del server: lanzamos el binario migrate manualmente.
+    # (El comando concreto va en `docker compose run --rm migrate ...`, ver arriba.)
+    entrypoint: ["/app/migrate"]
+    restart: "no"
+
+volumes:
+  orbe-pgdata:
+  orbe-images:

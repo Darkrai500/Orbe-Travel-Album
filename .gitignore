@@ -1,0 +1,40 @@
+# Binaries
+/server
+/ingest
+/migrate
+/orbe-server
+/orbe-ingest
+/orbe-migrate
+cmd/server/server
+cmd/ingest/ingest
+cmd/migrate/migrate
+
+# Data (DB + images)
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Config with secrets
+config.yaml
+.env
+.env.*
+secrets.env
+*.pem
+*.key
+*.p12
+*.json
+!web/vendor/*.json
+
+# macOS
+.DS_Store
+.AppleDouble
+
+# Go tooling
+*.test
+*.prof
+coverage.out
+
+# Editor
+.vscode/
+.idea/
